@@ -1,0 +1,4 @@
+os arquivos 
+Readme.md 
+config pg admin 
+So são visíveis e editáveis em ima IDE foi utilizado o Visual Studio code para gerar os mesmos 

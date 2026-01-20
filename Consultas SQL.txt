@@ -1,0 +1,304 @@
+# Sistema de Gerenciamento de Vendas
+
+**Disciplina:** Fundamentos de Banco de Dados
+**Semestre:** 2025.2
+**Professor:** Robertty Costa
+
+---
+
+## 1. Escolha do Sistema
+
+
+
+## 2. Modelagem Conceitual (Modelo ER)
+
+### Entidades e Atributos
+
+**CLIENTE**
+
+* id_cliente (PK)
+* nome
+* email
+* telefone
+
+**FUNCIONARIO**
+
+* id_funcionario (PK)
+* nome
+* cargo
+
+**PRODUTO**
+
+* id_produto (PK)
+* nome
+* preco
+* estoque
+
+**VENDA**
+
+* id_venda (PK)
+* data_venda
+* id_cliente (FK)
+* id_funcionario (FK)
+
+**ITEM_VENDA**
+
+* id_item (PK)
+* id_venda (FK)
+* id_produto (FK)
+* quantidade
+* preco_unitario
+
+**PAGAMENTO**
+
+* id_pagamento (PK)
+* id_venda (FK)
+* tipo
+* valor
+* data_pagamento
+
+### Relacionamentos
+
+* Cliente realiza Venda (1:N)
+* Funcionário registra Venda (1:N)
+* Venda possui Itens de Venda (1:N)
+* Produto participa do Item de Venda (1:N)
+* Venda possui Pagamento (1:N)
+
+---
+
+## 3. Conversão para o Modelo Relacional
+
+Todas as tabelas estão normalizadas até a **3ª Forma Normal (3FN)**, não apresentando dependências parciais nem transitivas. As chaves primárias e estrangeiras foram corretamente definidas para garantir integridade referencial.
+
+---
+
+## 4. Script SQL – Criação do Banco de Dados e Tabelas (PostgreSQL)
+
+```sql
+CREATE DATABASE SistemaVendas;
+
+CREATE TABLE cliente (
+    id_cliente SERIAL PRIMARY KEY,
+    nome VARCHAR(100),
+    email VARCHAR(100),
+    telefone VARCHAR(20)
+);
+
+CREATE TABLE funcionario (
+    id_funcionario SERIAL PRIMARY KEY,
+    nome VARCHAR(100),
+    cargo VARCHAR(50)
+);
+
+CREATE TABLE produto (
+    id_produto SERIAL PRIMARY KEY,
+    nome VARCHAR(100),
+    preco NUMERIC(10,2),
+    estoque INT
+);
+
+CREATE TABLE venda (
+    id_venda SERIAL PRIMARY KEY,
+    data_venda DATE,
+    id_cliente INT REFERENCES cliente(id_cliente),
+    id_funcionario INT REFERENCES funcionario(id_funcionario)
+);
+
+CREATE TABLE item_venda (
+    id_item SERIAL PRIMARY KEY,
+    id_venda INT REFERENCES venda(id_venda),
+    id_produto INT REFERENCES produto(id_produto),
+    quantidade INT,
+    preco_unitario NUMERIC(10,2)
+);
+
+CREATE TABLE pagamento (
+    id_pagamento SERIAL PRIMARY KEY,
+    id_venda INT REFERENCES venda(id_venda),
+    tipo VARCHAR(30),
+    valor NUMERIC(10,2),
+    data_pagamento DATE
+);
+```
+
+---
+
+## 5. Implementação de Views
+
+### View 1 – Visão Gerencial de Vendas
+
+```sql
+CREATE VIEW vw_resumo_vendas AS
+SELECT v.id_venda, c.nome AS cliente, f.nome AS funcionario,
+       SUM(i.quantidade * i.preco_unitario) AS total
+FROM venda v
+JOIN cliente c ON v.id_cliente = c.id_cliente
+JOIN funcionario f ON v.id_funcionario = f.id_funcionario
+JOIN item_venda i ON v.id_venda = i.id_venda
+GROUP BY v.id_venda, c.nome, f.nome;
+```
+
+**Objetivo:** fornecer uma visão resumida e gerencial do total de vendas realizadas.
+
+---
+
+### View 2 – Visão Operacional de Estoque
+
+```sql
+CREATE VIEW vw_estoque_baixo AS
+SELECT nome, estoque
+FROM produto
+WHERE estoque < 10;
+```
+
+**Objetivo:** auxiliar no controle operacional e reposição de produtos.
+
+---
+
+## 6. Sistema em Python (Interface via Terminal)
+
+```python
+import psycopg2
+
+conn = psycopg2.connect(
+    dbname="sistemavendas",
+    user="postgres",
+    password="1234"
+)
+
+cur = conn.cursor()
+
+def inserir_cliente(nome, email, telefone):
+    cur.execute(
+        "INSERT INTO cliente (nome, email, telefone) VALUES (%s, %s, %s)",
+        (nome, email, telefone)
+    )
+    conn.commit()
+
+def atualizar_cliente(id_cliente, nome):
+    cur.execute(
+        "UPDATE cliente SET nome = %s WHERE id_cliente = %s",
+        (nome, id_cliente)
+    )
+    conn.commit()
+
+def remover_cliente(id_cliente):
+    cur.execute("DELETE FROM cliente WHERE id_cliente = %s", (id_cliente,))
+    conn.commit()
+
+def listar_clientes():
+    cur.execute("SELECT * FROM cliente")
+    for c in cur.fetchall():
+        print(c)
+
+def buscar_cliente_por_id(id_cliente):
+    cur.execute("SELECT * FROM cliente WHERE id_cliente = %s", (id_cliente,))
+    print(cur.fetchone())
+```
+
+---
+
+## 7. Consultas Avançadas
+
+```sql
+-- Total vendido por cliente
+SELECT c.nome, SUM(i.quantidade * i.preco_unitario) AS total
+FROM cliente c
+JOIN venda v ON c.id_cliente = v.id_cliente
+JOIN item_venda i ON v.id_venda = i.id_venda
+GROUP BY c.nome;
+
+-- Produtos mais vendidos
+SELECT p.nome, SUM(i.quantidade) AS total_vendido
+FROM produto p
+JOIN item_venda i ON p.id_produto = i.id_produto
+GROUP BY p.nome
+HAVING SUM(i.quantidade) > 5;
+
+-- Funcionários com mais vendas
+SELECT f.nome, COUNT(v.id_venda)
+FROM funcionario f
+JOIN venda v ON f.id_funcionario = v.id_funcionario
+GROUP BY f.nome;
+
+-- Consulta usando VIEW
+SELECT * FROM vw_resumo_vendas WHERE total > 500;
+
+-- Pagamentos agrupados por tipo
+SELECT tipo, SUM(valor)
+FROM pagamento
+GROUP BY tipo;
+```
+
+---
+
+## 8. Triggers
+
+### Trigger 1 – Atualizar estoque após venda
+
+```sql
+CREATE OR REPLACE FUNCTION atualizar_estoque()
+RETURNS TRIGGER AS $$
+BEGIN
+    UPDATE produto
+    SET estoque = estoque - NEW.quantidade
+    WHERE id_produto = NEW.id_produto;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_estoque
+AFTER INSERT ON item_venda
+FOR EACH ROW
+EXECUTE FUNCTION atualizar_estoque();
+```
+
+---
+
+### Trigger 2 – Impedir estoque negativo
+
+```sql
+CREATE OR REPLACE FUNCTION validar_estoque()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF NEW.estoque < 0 THEN
+        RAISE EXCEPTION 'Estoque não pode ser negativo';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_validar_estoque
+BEFORE UPDATE ON produto
+FOR EACH ROW
+EXECUTE FUNCTION validar_estoque();
+```
+
+---
+
+### Trigger 3 – Log de exclusão de vendas
+
+```sql
+CREATE TABLE log_vendas (
+    id SERIAL PRIMARY KEY,
+    id_venda INT,
+    data_exclusao TIMESTAMP
+);
+
+CREATE OR REPLACE FUNCTION log_exclusao_venda()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO log_vendas (id_venda, data_exclusao)
+    VALUES (OLD.id_venda, NOW());
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_log_venda
+AFTER DELETE ON venda
+FOR EACH ROW
+EXECUTE FUNCTION log_exclusao_venda();
+```
+
+
